@@ -2,43 +2,48 @@
 require 'webrick'
 require 'cgi'
 require 'csv'
+require 'fileutils'
 
-PORT = 3000
-FILE = 'students.csv'
+PORT = ENV.fetch('PORT', '3000').to_i
+DATA_FILE = File.join(__dir__, 'students.csv')
 
-# Create CSV database if it does not exist
-unless File.exist?(FILE)
-  CSV.open(FILE, 'w') do |csv|
-    csv << %w[id name roll email department year phone]
-  end
+HEADERS = %w[id name roll email department year phone]
+
+unless File.exist?(DATA_FILE)
+  CSV.open(DATA_FILE, 'w') { |csv| csv << HEADERS }
 end
 
 def esc(value)
   CGI.escapeHTML(value.to_s)
 end
 
-def students
-  CSV.read(FILE, headers: true).map(&:to_h)
+def get_students
+  CSV.read(DATA_FILE, headers: true).map(&:to_h)
 end
 
-def save_student(data)
-  CSV.open(FILE, 'a') do |csv|
-    csv << data
+def save_students(records)
+  CSV.open(DATA_FILE, 'w') do |csv|
+    csv << HEADERS
+    records.each do |student|
+      csv << HEADERS.map { |key| student[key] }
+    end
   end
 end
 
 def layout(title, content)
   <<~HTML
   <!DOCTYPE html>
-  <html>
+  <html lang="en">
   <head>
-    <title>#{esc(title)} | Student Portal</title>
+    <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>#{esc(title)} | Student Management Portal</title>
+
     <style>
       * {
-        box-sizing: border-box;
         margin: 0;
         padding: 0;
+        box-sizing: border-box;
       }
 
       body {
@@ -60,26 +65,26 @@ def layout(title, content)
       }
 
       .logo {
-        font-size: 23px;
-        font-weight: bold;
         color: #7041c6;
+        font-size: 22px;
+        font-weight: bold;
       }
 
       nav a {
-        text-decoration: none;
         color: #57358d;
+        text-decoration: none;
         font-weight: bold;
         margin: 7px;
       }
 
       nav a:hover {
-        color: #ed489c;
+        color: #ec4899;
       }
 
       .hero {
+        color: white;
         text-align: center;
         padding: 75px 15px;
-        color: white;
       }
 
       .hero h1 {
@@ -89,20 +94,20 @@ def layout(title, content)
 
       .hero p {
         font-size: 18px;
-        line-height: 1.7;
+        line-height: 1.8;
       }
 
       .btn {
         display: inline-block;
-        background: linear-gradient(90deg,#ff5f9e,#7041c6);
         padding: 13px 23px;
+        margin: 10px 5px;
+        background: linear-gradient(90deg,#ff599e,#7041c6);
+        color: white;
         border: none;
         border-radius: 25px;
-        color: white;
         text-decoration: none;
         font-weight: bold;
         cursor: pointer;
-        margin: 8px 4px;
       }
 
       .btn:hover {
@@ -123,7 +128,7 @@ def layout(title, content)
 
       .cards {
         display: grid;
-        grid-template-columns: repeat(auto-fit,minmax(190px,1fr));
+        grid-template-columns: repeat(auto-fit,minmax(200px,1fr));
         gap: 22px;
         margin-top: 25px;
       }
@@ -133,9 +138,14 @@ def layout(title, content)
         padding: 28px 18px;
         border-radius: 18px;
         box-shadow: 0 8px 25px #0002;
+        transition: .3s;
       }
 
-      .card .emoji {
+      .card:hover {
+        transform: translateY(-6px);
+      }
+
+      .emoji {
         font-size: 42px;
       }
 
@@ -146,14 +156,15 @@ def layout(title, content)
 
       .card p {
         color: #666;
-        line-height: 1.6;
+        line-height: 1.7;
+        overflow-wrap: anywhere;
       }
 
       .number {
-        font-size: 35px;
-        font-weight: bold;
         color: #7041c6;
-        margin: 10px;
+        font-size: 36px;
+        font-weight: bold;
+        margin-top: 12px;
       }
 
       .form-box {
@@ -190,7 +201,6 @@ def layout(title, content)
       input:focus, select:focus {
         outline: none;
         border-color: #7041c6;
-        box-shadow: 0 0 0 3px #7041c622;
       }
 
       .form-box button {
@@ -237,26 +247,27 @@ def layout(title, content)
       .delete {
         background: #ef4444;
         color: white;
-        padding: 8px 12px;
         border: none;
+        padding: 9px 13px;
         border-radius: 8px;
         cursor: pointer;
       }
 
       .message {
+        width: 90%;
+        max-width: 650px;
+        margin: 30px auto;
+        padding: 18px;
         text-align: center;
+        border-radius: 12px;
         background: #dcfce7;
         color: #166534;
-        padding: 15px;
-        margin: 20px auto;
-        width: 90%;
-        border-radius: 10px;
       }
 
       footer {
-        text-align: center;
         padding: 28px;
         color: white;
+        text-align: center;
         line-height: 1.8;
       }
 
@@ -264,10 +275,6 @@ def layout(title, content)
         nav {
           justify-content: center;
           text-align: center;
-        }
-
-        nav a {
-          display: inline-block;
         }
 
         .form-box {
@@ -282,15 +289,15 @@ def layout(title, content)
   </head>
 
   <body>
+
     <nav>
       <div class="logo">🎓 Student Portal</div>
       <div>
         <a href="/">Home</a>
-        <a href="/add">Add Student</a>
-        <a href="/students">Students</a>
+        <a href="/add">Registration</a>
+        <a href="/students">Records</a>
         <a href="/search">Search</a>
         <a href="/about">About</a>
-        <a href="/contact">Contact</a>
       </div>
     </nav>
 
@@ -298,34 +305,38 @@ def layout(title, content)
 
     <footer>
       <h3>🎓 Student Management Portal</h3>
-      <p>Developed using Ruby and WEBrick</p>
-      <p>© 2026 Student Portal. All Rights Reserved.</p>
+      <p>Developed using Ruby Programming</p>
+      <p>© 2026 All Rights Reserved</p>
     </footer>
+
   </body>
   </html>
   HTML
 end
 
-# HOME PAGE - PAGE 1
+# PAGE 1: HOME DASHBOARD
+
 def home_page
-  total = students.length
-  departments = students.map { |s| s['department'] }.uniq.length
+  records = get_students
+  total = records.length
+  departments = records.map { |s| s['department'] }.uniq.length
 
   <<~HTML
     <section class="hero">
       <h1>Welcome to Student Portal 🎓</h1>
       <p>
-        Manage student information easily.
-        Register students, view records and
-        search academic details in one place.
+        Smart Student Management System.
+        Manage student information, registration
+        and academic records easily.
       </p>
-      <br>
+
       <a class="btn" href="/add">+ Add Student</a>
-      <a class="btn" href="/students">View Students</a>
+      <a class="btn" href="/students">View Records</a>
     </section>
 
     <section class="section">
-      <h2>📊 Portal Dashboard</h2>
+      <h2>📊 Dashboard Overview</h2>
+
       <div class="cards">
         <div class="card">
           <div class="emoji">👨‍🎓</div>
@@ -342,41 +353,45 @@ def home_page
         <div class="card">
           <div class="emoji">📝</div>
           <h3>Registration</h3>
-          <p>Register new students easily.</p>
+          <p>Register new students.</p>
         </div>
 
         <div class="card">
           <div class="emoji">🔍</div>
-          <h3>Student Search</h3>
-          <p>Find student information quickly.</p>
+          <h3>Search</h3>
+          <p>Find student details quickly.</p>
         </div>
       </div>
     </section>
 
     <section class="section">
-      <h2>✨ Our Main Features</h2>
+      <h2>✨ Our Special Features</h2>
+
       <div class="cards">
         <div class="card">
           <div class="emoji">📋</div>
           <h3>Student Records</h3>
-          <p>Maintain student details in one place.</p>
+          <p>View and manage student details.</p>
         </div>
+
         <div class="card">
           <div class="emoji">🔐</div>
           <h3>Easy Management</h3>
-          <p>Simple and user-friendly interface.</p>
+          <p>Simple and friendly interface.</p>
         </div>
+
         <div class="card">
           <div class="emoji">📱</div>
-          <h3>Responsive Design</h3>
-          <p>Access the portal from mobile and laptop.</p>
+          <h3>Responsive Website</h3>
+          <p>Works on phones and computers.</p>
         </div>
       </div>
     </section>
   HTML
 end
 
-# ADD STUDENT PAGE - PAGE 2
+# PAGE 2: STUDENT REGISTRATION
+
 def add_page
   <<~HTML
     <div class="form-box">
@@ -384,16 +399,16 @@ def add_page
 
       <form action="/add" method="post">
 
-        <label>Student Full Name</label>
-        <input type="text" name="name"
+        <label>Full Name</label>
+        <input name="name" type="text"
           placeholder="Enter student name" required>
 
         <label>Roll Number</label>
-        <input type="text" name="roll"
+        <input name="roll" type="text"
           placeholder="Enter roll number" required>
 
         <label>Email Address</label>
-        <input type="email" name="email"
+        <input name="email" type="email"
           placeholder="Enter email" required>
 
         <label>Department</label>
@@ -418,21 +433,23 @@ def add_page
         </select>
 
         <label>Mobile Number</label>
-        <input type="tel" name="phone"
+        <input name="phone" type="tel"
           pattern="[0-9]{10}"
-          placeholder="10 digit mobile number" required>
+          placeholder="Enter 10 digit number" required>
 
         <button class="btn" type="submit">
           Register Student →
         </button>
+
       </form>
     </div>
   HTML
 end
 
-# ALL STUDENTS PAGE - PAGE 3
+# PAGE 3: ALL STUDENT RECORDS
+
 def students_page
-  records = students
+  records = get_students
 
   rows = records.map do |s|
     <<~HTML
@@ -445,9 +462,10 @@ def students_page
         <td>#{esc(s['year'])}</td>
         <td>
           <form action="/delete" method="post">
-            <input type="hidden" name="id" value="#{esc(s['id'])}">
+            <input type="hidden" name="id"
+              value="#{esc(s['id'])}">
             <button class="delete" type="submit"
-              onclick="return confirm('Delete this student?')">
+              onclick="return confirm('Delete student?')">
               Delete
             </button>
           </form>
@@ -459,7 +477,8 @@ def students_page
   <<~HTML
     <div class="table-box">
       <h1>👨‍🎓 All Student Records</h1>
-      <p>Total Registered Students: <b>#{records.length}</b></p>
+
+      <p>Total Students: <b>#{records.length}</b></p>
       <br>
 
       <table>
@@ -472,7 +491,8 @@ def students_page
           <th>Year</th>
           <th>Action</th>
         </tr>
-        #{rows.empty? ? '<tr><td colspan="7">No student records found.</td></tr>' : rows}
+
+        #{rows.empty? ? '<tr><td colspan="7">No records available.</td></tr>' : rows}
       </table>
 
       <br>
@@ -481,66 +501,76 @@ def students_page
   HTML
 end
 
-# SEARCH STUDENT PAGE - PAGE 4
-def search_page(query = '', results = nil)
-  result_html = ''
+# PAGE 4: SEARCH STUDENT
 
-  if results
-    result_html = if results.empty?
-      '<div class="message">No matching student found.</div>'
-    else
-      results.map do |s|
-        <<~HTML
-          <div class="card">
-            <h3>👨‍🎓 #{esc(s['name'])}</h3>
-            <p><b>Roll Number:</b> #{esc(s['roll'])}</p>
-            <p><b>Email:</b> #{esc(s['email'])}</p>
-            <p><b>Department:</b> #{esc(s['department'])}</p>
-            <p><b>Academic Year:</b> #{esc(s['year'])}</p>
-            <p><b>Phone:</b> #{esc(s['phone'])}</p>
-          </div>
-        HTML
-      end.join
-    end
+def search_page(query, results)
+  result_html = if query.empty?
+    '<p>Enter a name or roll number to search.</p>'
+  elsif results.empty?
+    '<div class="message">No matching student found.</div>'
+  else
+    results.map do |s|
+      <<~HTML
+        <div class="card">
+          <div class="emoji">👨‍🎓</div>
+          <h3>#{esc(s['name'])}</h3>
+          <p><b>Roll Number:</b> #{esc(s['roll'])}</p>
+          <p><b>Email:</b> #{esc(s['email'])}</p>
+          <p><b>Department:</b> #{esc(s['department'])}</p>
+          <p><b>Academic Year:</b> #{esc(s['year'])}</p>
+          <p><b>Mobile:</b> #{esc(s['phone'])}</p>
+        </div>
+      HTML
+    end.join
   end
 
   <<~HTML
     <div class="form-box">
       <h1>🔍 Search Student</h1>
+
       <form action="/search" method="get">
-        <label>Enter Name or Roll Number</label>
+        <label>Name or Roll Number</label>
         <input type="text" name="q"
           value="#{esc(query)}"
-          placeholder="Search student..." required>
-        <button class="btn" type="submit">Search Now</button>
+          placeholder="Enter student name or roll number"
+          required>
+
+        <button class="btn" type="submit">
+          Search Now →
+        </button>
       </form>
     </div>
 
-    <div class="section">
+    <section class="section">
       <h2>Search Results</h2>
-      <div class="cards">#{result_html}</div>
-    </div>
+      <div class="cards">
+        #{result_html}
+      </div>
+    </section>
   HTML
 end
 
-# ABOUT PAGE - PAGE 5
+# PAGE 5: ABOUT AND CONTACT
+
 def about_page
   <<~HTML
     <section class="hero">
-      <h1>About Our Portal 💡</h1>
+      <h1>About Our Project 💡</h1>
       <p>
-        A simple student information management
-        application developed using Ruby programming.
+        Student Management Portal is a web application
+        designed to manage student information
+        in a simple and organized way.
       </p>
     </section>
 
     <section class="section">
-      <h2>Our Project</h2>
+      <h2>Our Project Details</h2>
+
       <div class="cards">
         <div class="card">
           <div class="emoji">🎯</div>
-          <h3>Our Objective</h3>
-          <p>To make student information management simple and efficient.</p>
+          <h3>Objective</h3>
+          <p>To simplify student registration and record management.</p>
         </div>
 
         <div class="card">
@@ -551,24 +581,14 @@ def about_page
 
         <div class="card">
           <div class="emoji">🚀</div>
-          <h3>Our Vision</h3>
-          <p>Provide an easy digital platform for student records.</p>
+          <h3>Vision</h3>
+          <p>Provide a simple digital student management platform.</p>
         </div>
       </div>
     </section>
-  HTML
-end
-
-# CONTACT PAGE - PAGE 6
-def contact_page
-  <<~HTML
-    <section class="hero">
-      <h1>Contact Us 📞</h1>
-      <p>Welcome! Get in touch with our student portal team.</p>
-    </section>
 
     <section class="section">
-      <h2>Contact Information</h2>
+      <h2>📞 Contact Us</h2>
 
       <div class="cards">
         <div class="card">
@@ -585,7 +605,7 @@ def contact_page
 
         <div class="card">
           <div class="emoji">🏫</div>
-          <h3>College</h3>
+          <h3>Department</h3>
           <p>Student Management Department</p>
         </div>
       </div>
@@ -593,7 +613,8 @@ def contact_page
   HTML
 end
 
-# START WEB SERVER
+# WEB SERVER
+
 server = WEBrick::HTTPServer.new(
   Port: PORT,
   BindAddress: '0.0.0.0',
@@ -602,7 +623,6 @@ server = WEBrick::HTTPServer.new(
 )
 
 server.mount_proc('/') do |req, res|
-
   res['Content-Type'] = 'text/html; charset=utf-8'
 
   path = req.path
@@ -614,7 +634,7 @@ server.mount_proc('/') do |req, res|
     res.body = layout('Home', home_page)
 
   when ['/add', 'GET']
-    res.body = layout('Add Student', add_page)
+    res.body = layout('Registration', add_page)
 
   when ['/add', 'POST']
     data = CGI.parse(req.body || '')
@@ -629,60 +649,63 @@ server.mount_proc('/') do |req, res|
     if [name, roll, email, department, year, phone].any?(&:empty?)
       res.status = 400
       res.body = layout('Error',
-        '<div class="message">Please fill all fields.</div><center><a class="btn" href="/add">Try Again</a></center>')
-    elsif students.any? { |s| s['roll'].to_s.casecmp?(roll) }
+        '<div class="message">Please complete all fields.</div><center><a class="btn" href="/add">Try Again</a></center>')
+
+    elsif !phone.match?(/\A[0-9]{10}\z/)
       res.status = 400
       res.body = layout('Error',
-        '<div class="message">This roll number already exists.</div><center><a class="btn" href="/add">Try Again</a></center>')
-    else
-      id = students.length + 1
+        '<div class="message">Enter a valid 10-digit mobile number.</div><center><a class="btn" href="/add">Try Again</a></center>')
 
-      save_student([
-        id, name, roll, email, department, year, phone
-      ])
+    elsif get_students.any? { |s| s['roll'].to_s.casecmp?(roll) }
+      res.status = 400
+      res.body = layout('Error',
+        '<div class="message">This roll number is already registered.</div><center><a class="btn" href="/add">Try Again</a></center>')
+
+    else
+      id = get_students.map { |s| s['id'].to_i }.max.to_i + 1
+
+      records = get_students
+      records << {
+        'id' => id.to_s,
+        'name' => name,
+        'roll' => roll,
+        'email' => email,
+        'department' => department,
+        'year' => year,
+        'phone' => phone
+      }
+
+      save_students(records)
 
       res.body = layout('Success',
-        "<div class='message'>🎉 Student registered successfully!</div><center><a class='btn' href='/students'>View Students</a><a class='btn' href='/add'>Add Another</a></center>")
+        '<div class="message">🎉 Student registered successfully!</div><center><a class="btn" href="/students">View Records</a><a class="btn" href="/add">Add Another</a></center>')
     end
 
   when ['/students', 'GET']
-    res.body = layout('All Students', students_page)
+    res.body = layout('Student Records', students_page)
 
   when ['/search', 'GET']
     query = CGI.parse(req.query_string.to_s)['q'].to_a.first.to_s.strip
 
-    results = if query.empty?
-      []
-    else
-      students.select do |s|
-        s['name'].to_s.downcase.include?(query.downcase) ||
-        s['roll'].to_s.downcase.include?(query.downcase)
-      end
+    results = get_students.select do |s|
+      s['name'].to_s.downcase.include?(query.downcase) ||
+      s['roll'].to_s.downcase.include?(query.downcase)
     end
 
-    res.body = layout('Search Student', search_page(query, results))
+    res.body = layout('Search', search_page(query, results))
 
   when ['/delete', 'POST']
     data = CGI.parse(req.body || '')
     id = data['id'].to_a.first.to_s
 
-    records = students.reject { |s| s['id'].to_s == id }
+    records = get_students.reject { |s| s['id'].to_s == id }
+    save_students(records)
 
-    CSV.open(FILE, 'w') do |csv|
-      csv << %w[id name roll email department year phone]
-      records.each do |s|
-        csv << %w[id name roll email department year phone].map { |key| s[key] }
-      end
-    end
-
-    res.body = layout('Delete Student',
-      "<div class='message'>Student record deleted successfully.</div><center><a class='btn' href='/students'>View Students</a></center>")
+    res.body = layout('Delete',
+      '<div class="message">Student record deleted successfully.</div><center><a class="btn" href="/students">View Records</a></center>')
 
   when ['/about', 'GET']
     res.body = layout('About', about_page)
-
-  when ['/contact', 'GET']
-    res.body = layout('Contact', contact_page)
 
   else
     res.status = 404
@@ -693,7 +716,7 @@ end
 
 trap('INT') { server.shutdown }
 
-puts "Student Portal Started!"
-puts "Open browser: http://localhost:3000"
+puts "Student Management Portal Started!"
+puts "Port: #{PORT}"
 
 server.start
